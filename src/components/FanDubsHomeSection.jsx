@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { getAllFanDubLikeCounts, computeFanDubScore } from '../services/supabase'
+import { fanDubCoverCandidates, imageFallbackProps } from '../utils/fandubMedia'
 
 const API = 'https://studio-proxy.masterotaku487.workers.dev'
 
@@ -36,6 +37,7 @@ export default function FanDubsHomeSection() {
       <div className="anime-grid">
         {fanDubs.map((d, i) => {
           const rating = computeFanDubScore(likeCounts, d.id)
+          const capas = fanDubCoverCandidates(d)
           return (
           <div
             key={d.id}
@@ -44,12 +46,9 @@ export default function FanDubsHomeSection() {
             style={{ cursor: 'pointer' }}
           >
             <div className="anime-thumb">
-              <img
-                src={d.capa || d.animeCapa}
-                alt={d.animeTitulo}
-                loading="lazy"
-                onError={e => { e.target.src = 'https://via.placeholder.com/130x185/111/E53935?text=DUB' }}
-              />
+              {capas.length
+                ? <img {...imageFallbackProps(capas)} alt={d.animeTitulo || d.titulo} loading="lazy" />
+                : <div style={{ display: 'grid', placeItems: 'center', width: '100%', height: '100%', background: 'var(--surface)', color: 'var(--text-dim)', fontWeight: 900 }}>{String(d.animeTitulo || 'DUB').slice(0, 3).toUpperCase()}</div>}
 
               <div className="anime-badges">
                 <span className="badge-score">⭐ {rating.score.toFixed(1)}</span>

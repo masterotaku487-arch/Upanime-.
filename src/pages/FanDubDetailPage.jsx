@@ -10,6 +10,10 @@ import { useFavorites } from '../context/FavoritesContext'
 import { useAuth } from '../context/AuthContext'
 import { getFanDubRankedScore } from '../services/supabase'
 import { saveHistory } from '../services/history'
+import {
+  episodeCoverCandidates, episodeNumber, episodeTitle, episodeUrl,
+  fanDubCoverCandidates, imageFallbackProps,
+} from '../utils/fandubMedia'
 import './FanDubDetailPage.css'
 
 const API = 'https://studio-proxy.masterotaku487.workers.dev'
@@ -35,7 +39,7 @@ export default function FanDubDetailPage() {
   const { id }  = useParams()
   const nav     = useNavigate()
   const [sp, setSp] = useSearchParams()
-  const epAtual = parseInt(sp.get('ep') || '1')
+  const epAtual = parseInt(sp.get('ep') || '1', 10) || 1
 
   const [fanDub,    setFanDub]    = useState(null)
   const [studioData, setStudioData] = useState(null)
@@ -74,6 +78,7 @@ export default function FanDubDetailPage() {
   // Salva no histórico (Continuar Assistindo)
   useEffect(() => {
     if (!fanDub) return
+    const cover = fanDubCoverCandidates(fanDub)[0] || ''
     const eps = Array.isArray(fanDub.listaEpisodios) && fanDub.listaEpisodios.length > 0
       ? fanDub.listaEpisodios
       : [{ ep: 1 }]
@@ -106,8 +111,12 @@ export default function FanDubDetailPage() {
     ? fanDub.listaEpisodios
     : [{ ep: 1, titulo: fanDub.titulo, url: fanDub.embedUrl }]
 
-  const epData   = episodios.find(e => e.ep === epAtual) || episodios[0]
-  const videoSrc = driveToSrc(epData?.url || fanDub.embedUrl)
+  const coverCandidates = fanDubCoverCandidates(fanDub)
+  const cover = coverCandidates[0] || ''
+  const epIndex = episodios.findIndex((e, i) => Number(episodeNumber(e, i)) === epAtual)
+  const epData = episodios[epIndex >= 0 ? epIndex : 0]
+  const epAtualNum = Number(episodeNumber(epData, 0)) || 1
+  const videoSrc = driveToSrc(episodeUrl(epData) || fanDub.embedUrl)
   const totalEps = episodios.length
 
   const fanDubAsAnime = {
@@ -116,8 +125,8 @@ export default function FanDubDetailPage() {
     title_english: fanDub.titulo,
     images: {
       jpg: {
-        large_image_url: fanDub.capa || fanDub.animeCapa,
-        image_url: fanDub.capa || fanDub.animeCapa,
+          large_image_url: cover,
+          image_url: cover,
       },
     },
     score: null,
@@ -144,7 +153,7 @@ export default function FanDubDetailPage() {
   }
 
   const openNativePlayer = () => {
-    const rawUrl = epData?.url || fanDub.embedUrl || ''
+    const rawUrl = episodeUrl(epData) || fanDub.embedUrl || ''
     const m = rawUrl.match(/drive\.google\.com\/file\/d\/([^/?]+)/)
     const fileId = m ? m[1] : null
     if (!fileId) return
@@ -173,9 +182,9 @@ export default function FanDubDetailPage() {
     <div className="fddetail-page">
       {/* Hero */}
       <div className="fddetail-hero">
-        <img src={fanDub.capa || fanDub.animeCapa} alt={fanDub.titulo}
-          className="fddetail-backdrop"
-          onError={e => e.target.style.display = 'none'} />
+        {coverCandidates.length > 0 && (
+          <img {...imageFallbackProps(coverCandidates)} alt={fanDub.titulo} className="fddetail-backdrop" />
+        )}
         <div className="fddetail-grad" />
         <button className="fddetail-back" onClick={() => nav(-1)}>‹</button>
         <div className="fddetail-hero-info">
@@ -232,9 +241,9 @@ export default function FanDubDetailPage() {
         <div className="fddetail-player-section">
           {/* Info do EP atual */}
           <div className="fddetail-ep-info">
-            <span className="fddetail-ep-label">EP {epAtual}</span>
-            {epData?.titulo && epData.titulo !== fanDub.titulo && (
-              <span className="fddetail-ep-titulo">{epData.titulo}</span>
+            <span className="fddetail-ep-label">EP {epAtualNum}</span>
+            {episodeTitle(epData, 0) !== fanDub.titulo && (
+              <span className="fddetail-ep-titulo">{episodeTitle(epData, 0)}</span>
             )}
           </div>
 
@@ -245,7 +254,7 @@ export default function FanDubDetailPage() {
               src={videoSrc}
               title={fanDub.titulo}
               animeId={`fandub-${id}`}
-              epNum={epAtual}
+              epNum={epAtualNum}
             />
           </div>
 
@@ -300,22 +309,26 @@ export default function FanDubDetailPage() {
       {/* ── LISTA DE EPISÓDIOS ── */}
       {tab === 'episodios' && (
         <div className="fddetail-eps-list">
-          {episodios.map(e => (
-            <div key={e.ep}
-              className={`fddetail-ep-item ${epAtual === e.ep ? 'active' : ''}`}
-              onClick={() => { setTab('assistir'); goEp(e.ep) }}>
+          {episodios.map((e, i) => {
+            const numero = Number(episodeNumber(e, i)) || i + 1
+            const epCovers = episodeCoverCandidates(e, fanDub)
+            const isCurrent = epAtualNum === numero
+            return (
+            <div key={`${numero}-${i}`}
+              className={`fddetail-ep-item ${isCurrent ? 'active' : ''}`}
+              onClick={() => { setTab('assistir'); goEp(numero) }}>
               <div className="fddetail-ep-thumb">
-                {(fanDub.capa || fanDub.animeCapa) && (
-                  <img src={fanDub.capa || fanDub.animeCapa} alt="" loading="lazy" />
-                )}
-                <div className="fddetail-ep-playmini">{epAtual === e.ep ? <FiPlay /> : null}</div>
+                {epCovers.length > 0
+                  ? <img {...imageFallbackProps(epCovers)} alt="" loading="lazy" />
+                  : <div className="fddetail-ep-thumb-fallback">EP {numero}</div>}
+                <div className="fddetail-ep-playmini">{isCurrent ? <FiPlay /> : null}</div>
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div className="fddetail-ep-num">EP {e.ep} — {e.titulo || `Episódio ${e.ep}`}</div>
-                {epAtual === e.ep && <span className="fddetail-ep-playing">Assistindo agora</span>}
+                <div className="fddetail-ep-num">EP {numero} — {episodeTitle(e, i)}</div>
+                {isCurrent && <span className="fddetail-ep-playing">Assistindo agora</span>}
               </div>
             </div>
-          ))}
+          )})}
         </div>
       )}
 

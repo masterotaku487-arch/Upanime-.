@@ -5,6 +5,7 @@ import { getAnimeByGenre, getGenres } from '../services/api'
 import { getFanDubsByGenre } from '../services/fandubs'
 import { GENRE_LABELS } from '../utils/genreLabels'
 import AnimeCard from '../components/AnimeCard'
+import { fanDubCoverCandidates, imageFallbackProps } from '../utils/fandubMedia'
 import './GenresPage.css'
 
 // Tiles fixos, na mesma ordem/curadoria do mockup (id vem da GENRE_TABLE do services/api.js)
@@ -46,15 +47,14 @@ const YEARS = [new Date().getFullYear(), new Date().getFullYear()-1, new Date().
 // classes CSS), já que os dados vêm da nossa API de estúdios e não do
 // catálogo AniList (mal_id, images...).
 function FandubRankCard({ dub, rank }) {
-  const image = dub.capa || dub.animeCapa
+  const capas = fanDubCoverCandidates(dub)
   return (
     <Link to={`/fandub/${dub.id}`} className="anime-card rank-card">
       <span className="rank-number">{rank}</span>
       <div className="card-body">
         <div className="card-poster">
-          {image
-            ? <img src={image} alt={dub.animeTitulo} loading="lazy"
-                onError={e => e.target.src = 'https://via.placeholder.com/200x280/111/fff?text=FD'} />
+          {capas.length
+            ? <img {...imageFallbackProps(capas)} alt={dub.animeTitulo || dub.titulo} loading="lazy" />
             : <div className="card-no-img">?</div>}
           <div className="card-badges">
             <span className="badge badge-score">🇧🇷 DUB</span>

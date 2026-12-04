@@ -3,6 +3,7 @@ import { useSearchParams, useNavigate } from 'react-router-dom'
 import { FiSearch } from 'react-icons/fi'
 import AnimeCard from '../components/AnimeCard'
 import { searchAnime } from '../services/api'
+import { fanDubCoverCandidates, imageFallbackProps } from '../utils/fandubMedia'
 import './SearchPage.css'
 
 const FANDUBS_API = 'https://studio-proxy.masterotaku487.workers.dev'
@@ -108,7 +109,9 @@ export default function SearchPage() {
             </div>
           </div>
           <div className="anime-grid">
-            {dubResults.map(d => (
+            {dubResults.map(d => {
+              const capas = fanDubCoverCandidates(d)
+              return (
               <div
                 key={d.id}
                 className="anime-card"
@@ -116,12 +119,9 @@ export default function SearchPage() {
                 style={{ cursor: 'pointer' }}
               >
                 <div className="anime-thumb">
-                  <img
-                    src={d.capa || d.animeCapa}
-                    alt={d.animeTitulo}
-                    loading="lazy"
-                    onError={e => { e.target.src = 'https://via.placeholder.com/130x185/111/E53935?text=DUB' }}
-                  />
+                  {capas.length
+                    ? <img {...imageFallbackProps(capas)} alt={d.animeTitulo || d.titulo} loading="lazy" />
+                    : <div className="card-no-img">{String(d.animeTitulo || 'DUB').slice(0, 3).toUpperCase()}</div>}
                   <div className="anime-badges">
                     <span className="badge-score" style={{ background: '#E53935' }}>🇧🇷 DUB</span>
                     {d.genero && <span className="badge-type">{d.genero}</span>}
@@ -135,7 +135,8 @@ export default function SearchPage() {
                   )}
                 </div>
               </div>
-            ))}
+              )
+            })}
           </div>
         </section>
       )}

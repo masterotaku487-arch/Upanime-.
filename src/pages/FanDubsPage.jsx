@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { FiStar } from 'react-icons/fi'
 import { getAllFanDubLikeCounts, computeFanDubScore } from '../services/supabase'
+import { fanDubCoverCandidates, imageFallbackProps } from '../utils/fandubMedia'
 import './FanDubsPage.css'
 
 const API = 'https://studio-proxy.masterotaku487.workers.dev'
@@ -25,14 +26,25 @@ export default function FanDubsPage() {
   }, [])
 
   useEffect(() => {
+    let active = true
+    setLoading(true)
     Promise.all([
-      fetch(`${API}/api/fanDubs${studioFiltro ? `?studio=${studioFiltro}` : ''}`).then(r=>r.json()),
-      fetch(`${API}/api/studios`).then(r=>r.json()),
+      fetch(`${API}/api/fanDubs${studioFiltro ? `?studio=${encodeURIComponent(studioFiltro)}` : ''}`)
+        .then(r => { if (!r.ok) throw new Error(`Catálogo indisponível: ${r.status}`); return r.json() }),
+      fetch(`${API}/api/studios`)
+        .then(r => { if (!r.ok) throw new Error(`Estúdios indisponíveis: ${r.status}`); return r.json() })
+        .catch(() => ({ studios: [] })),
     ]).then(([f, s]) => {
-      setFanDubs(f.fanDubs || [])
-      setStudios(s.studios || [])
-      setLoading(false)
+      if (!active) return
+      setFanDubs(Array.isArray(f.fanDubs) ? f.fanDubs : [])
+      setStudios(Array.isArray(s.studios) ? s.studios : [])
+    }).catch(error => {
+      console.error('[UpAnime] Falha ao carregar fandubs:', error)
+      if (active) { setFanDubs([]); setStudios([]) }
+    }).finally(() => {
+      if (active) setLoading(false)
     })
+    return () => { active = false }
   }, [studioFiltro])
 
   const limparGenero = () => {
@@ -42,8 +54,8 @@ export default function FanDubsPage() {
   }
 
   const filtrados = fanDubs.filter(d =>
-    (!busca || d.animeTitulo.toLowerCase().includes(busca.toLowerCase()) ||
-      d.titulo.toLowerCase().includes(busca.toLowerCase())) &&
+    (!busca || String(d.animeTitulo || '').toLowerCase().includes(busca.toLowerCase()) ||
+      String(d.titulo || '').toLowerCase().includes(busca.toLowerCase())) &&
     (!generoFiltro || normalize(d.genero) === normalize(generoFiltro))
   )
 
@@ -95,11 +107,13 @@ export default function FanDubsPage() {
         <div className="fandubs-grid">
           {filtrados.map(d => {
             const rating = computeFanDubScore(likeCounts, d.id)
+            const capas = fanDubCoverCandidates(d)
             return (
             <div key={d.id} className="fandub-card" onClick={() => nav(`/fandub/${d.id}`)}>
               <div className="fandub-capa-wrap">
-                <img src={d.capa || d.animeCapa} alt={d.titulo} className="fandub-capa"
-                  onError={e => e.target.src='https://via.placeholder.com/200x280/111/fff?text=FD'} />
+                {capas.length
+                  ? <img {...imageFallbackProps(capas)} alt={d.titulo || d.animeTitulo} className="fandub-capa" />
+                  : <div className="fandub-no-capa" aria-label="Capa indisponível">{String(d.animeTitulo || 'FD').slice(0, 2).toUpperCase()}</div>}
                 <div className="fandub-overlay" />
                 <div className="fandub-badges">
                   <span className="fandub-badge-score"><FiStar size={10} /> {rating.score.toFixed(1)}</span>
