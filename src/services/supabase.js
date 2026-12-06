@@ -91,6 +91,31 @@ export async function removeLike(animeId, ep, userId) {
   )
 }
 
+// Likes de comentário reutilizam a tabela existente em um namespace separado
+// para não interferir nas curtidas de episódios ou no ranking de fan-dubs.
+const commentLikeAnimeId = (commentId) => `comment-${commentId}`
+
+export async function getCommentLikes(commentIds) {
+  const ids = [...new Set((commentIds || []).map(id => String(id)).filter(Boolean))]
+  if (!ids.length) return []
+  const filter = encodeURIComponent(`in.(${ids.map(commentLikeAnimeId).join(',')})`)
+  const rows = await sbFetch(
+    `likes?anime_id=${filter}&ep=eq.0&select=anime_id,user_id&limit=1000`
+  )
+  return (rows || []).map(row => ({
+    comment_id: row.anime_id.slice('comment-'.length),
+    user_id: row.user_id,
+  }))
+}
+
+export async function addCommentLike(commentId, userId) {
+  return addLike(commentLikeAnimeId(commentId), 0, userId)
+}
+
+export async function removeCommentLike(commentId, userId) {
+  return removeLike(commentLikeAnimeId(commentId), 0, userId)
+}
+
 // ── Nota (estrela) de Fan-Dubs ───────────────────────────────────────────────
 // Fandub não tem "nota" vinda de API nenhuma (não é anime oficial), então
 // calculamos a partir das curtidas somadas de TODOS os episódios. Só que

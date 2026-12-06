@@ -299,7 +299,22 @@ export default function AnimePage() {
                   className="ep-row"
                 >
                   <div className="ep-thumb">
-                    {banner && <img src={banner} alt="" loading="lazy" />}
+                    {(ep.thumbnail || banner) && (
+                      <img
+                        src={ep.thumbnail || banner}
+                        alt=""
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        onError={e => {
+                          if (ep.thumbnail && banner && !e.currentTarget.dataset.fallback) {
+                            e.currentTarget.dataset.fallback = 'true'
+                            e.currentTarget.src = banner
+                          } else {
+                            e.currentTarget.style.display = 'none'
+                          }
+                        }}
+                      />
+                    )}
                     <div className="ep-playmini"><FiPlay /></div>
                   </div>
                   <div className="ep-info">

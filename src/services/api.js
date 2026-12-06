@@ -194,13 +194,36 @@ export const getAnimeById = async (id) => {
 }
 
 export const getAnimeEpisodes = async (id, page = 1) => {
-  const data = await anilistQuery(`query ($idMal: Int) { Media(idMal: $idMal, type: ANIME) { episodes } }`, { idMal: parseInt(id) })
+  const data = await anilistQuery(`query ($idMal: Int) { Media(idMal: $idMal, type: ANIME) { episodes streamingEpisodes { title thumbnail url site } } }`, { idMal: parseInt(id) })
   const total = getEpisodesOverride(id) ?? (data.Media?.episodes || 0)
+  const streamingEpisodes = Array.isArray(data.Media?.streamingEpisodes) ? data.Media.streamingEpisodes : []
+  const numberFromTitle = (title) => {
+    const text = String(title || '')
+    const match = text.match(/\b(?:episode|ep\.?)\s*#?\s*0*(\d+)\b/i) || text.match(/^\s*#?0*(\d+)\s*[-.:|–—]/i)
+    return match ? Number(match[1]) : null
+  }
+  const titleForEpisode = (title, number) => {
+    const raw = String(title || '').trim()
+    const prefix = new RegExp(`^(?:.*?\\b)?(?:episode|ep\\.?|#)\\s*#?0*${number}\\s*(?:[-:|–—.]\\s*)?`, 'i')
+    const cleaned = raw.replace(prefix, '').trim()
+    return cleaned || null
+  }
   const perPage = 100
   const start = (page - 1) * perPage + 1
   const end = Math.min(start + perPage - 1, total)
   const list = []
-  for (let n = start; n <= end; n++) list.push({ mal_id: n, title: null, aired: null, filler: false, recap: false })
+  for (let n = start; n <= end; n++) {
+    const stream = streamingEpisodes.find(ep => numberFromTitle(ep.title) === n)
+      || (streamingEpisodes.length === total ? streamingEpisodes[n - 1] : null)
+    list.push({
+      mal_id: n,
+      title: stream ? titleForEpisode(stream.title, n) : null,
+      thumbnail: stream?.thumbnail || null,
+      aired: null,
+      filler: false,
+      recap: false,
+    })
+  }
   return {
     pagination: { has_next_page: end < total, last_visible_page: Math.max(1, Math.ceil(total / perPage)), current_page: page },
     data: list,

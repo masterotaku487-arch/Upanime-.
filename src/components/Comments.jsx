@@ -1,10 +1,11 @@
 // src/components/Comments.jsx
 import { useState, useEffect, useRef } from 'react'
-import { FiHeart, FiTrash2, FiSend } from 'react-icons/fi'
+import { FiHeart, FiTrash2, FiMessageCircle } from 'react-icons/fi'
 import { useAuth } from '../context/AuthContext'
 import {
   getComments, addComment, deleteComment,
   getLikes, addLike, removeLike,
+  getCommentLikes, addCommentLike, removeCommentLike,
 } from '../services/supabase'
 import './Comments.css'
 
@@ -74,8 +75,9 @@ function GifPicker({ onSelect, onClose }) {
   )
 }
 
-function CommentItem({ c, currentUserId, isAdmin, onDelete }) {
+function CommentItem({ c, currentUserId, isAdmin, onDelete, onReply, onToggleLike, likes = [], isReply = false }) {
   const canDelete = isAdmin || c.user_id === currentUserId
+  const liked = likes.some(item => item.user_id === currentUserId)
 
   return (
     <div className={`cmnt-item ${c.is_admin ? 'cmnt-admin-item' : ''} ${c.is_vip ? 'cmnt-vip-item' : ''}`}>
@@ -96,6 +98,20 @@ function CommentItem({ c, currentUserId, isAdmin, onDelete }) {
           <img src={c.gif_url} alt="gif" className="cmnt-gif" loading="lazy" />
         )}
         <div className="cmnt-actions">
+          <button
+            className={`cmnt-heart ${liked ? 'active' : ''}`}
+            onClick={() => onToggleLike(c.id)}
+            title={liked ? 'Remover coração' : 'Dar coração'}
+            aria-label={liked ? 'Remover coração do comentário' : 'Dar coração no comentário'}
+          >
+            <FiHeart size={14} fill={liked ? 'currentColor' : 'none'} />
+            {likes.length > 0 && <span>{likes.length}</span>}
+          </button>
+          {!isReply && (
+            <button className="cmnt-reply-btn" onClick={() => onReply(c)}>
+              <FiMessageCircle size={13} /> Responder
+            </button>
+          )}
           {canDelete && (
             <button className="cmnt-delete" onClick={() => onDelete(c.id, c.user_id)} title="Apagar">
               <FiTrash2 size={13} />
@@ -111,8 +127,10 @@ export default function Comments({ animeId, ep = '1' }) {
   const { user, isVip, isAdmin, isGuest, promptGuest } = useAuth()
   const [comments, setComments] = useState([])
   const [likes,    setLikes]    = useState([])
+  const [commentLikes, setCommentLikes] = useState([])
   const [text,     setText]     = useState('')
   const [gifUrl,   setGifUrl]   = useState('')
+  const [replyTo,  setReplyTo]  = useState(null)
   const [showGif,  setShowGif]  = useState(false)
   const [loading,  setLoading]  = useState(true)
   const [sending,  setSending]  = useState(false)
@@ -133,8 +151,14 @@ export default function Comments({ animeId, ep = '1' }) {
       getComments(animeId, ep),
       getLikes(animeId, ep),
     ])
-    setComments(cmts.status === 'fulfilled' ? cmts.value || [] : [])
+    const loadedComments = cmts.status === 'fulfilled' ? cmts.value || [] : []
+    setComments(loadedComments)
     setLikes(lks.status === 'fulfilled' ? lks.value || [] : [])
+    try {
+      setCommentLikes(await getCommentLikes(loadedComments.map(c => c.id)))
+    } catch {
+      setCommentLikes([])
+    }
     setLoading(false)
   }
 
@@ -166,13 +190,18 @@ export default function Comments({ animeId, ep = '1' }) {
         gif_url:  gifUrl,
         is_vip:   isVip,
         is_admin: isAdmin,
+        ...(replyTo ? { parent_comment_id: replyTo.id } : {}),
       })
       if (comment) {
         setComments(c => [comment, ...c])
         setText('')
         setGifUrl('')
         setShowGif(false)
+        setReplyTo(null)
       }
+    } catch (error) {
+      console.error('[Comments] Falha ao enviar comentário:', error)
+      alert('Não foi possível enviar. Tente novamente.')
     } finally {
       setSending(false)
     }
@@ -180,8 +209,49 @@ export default function Comments({ animeId, ep = '1' }) {
 
   const handleDelete = async (id, userId) => {
     await deleteComment(id, isAdmin ? userId : user?.id)
-    setComments(c => c.filter(x => x.id !== id))
+    const removedIds = new Set([String(id), ...comments
+      .filter(x => String(x.parent_comment_id) === String(id))
+      .map(x => String(x.id))])
+    setComments(c => c.filter(x => !removedIds.has(String(x.id))))
+    setCommentLikes(c => c.filter(x => !removedIds.has(String(x.comment_id))))
+    if (replyTo && removedIds.has(String(replyTo.id))) setReplyTo(null)
   }
+
+  const handleReply = (comment) => {
+    if (!user) { promptGuest(); return }
+    setReplyTo(comment)
+    setTimeout(() => textRef.current?.focus(), 0)
+  }
+
+  const handleCommentLike = async (commentId) => {
+    if (!user) { promptGuest(); return }
+    const id = String(commentId)
+    const alreadyLiked = commentLikes.some(like => String(like.comment_id) === id && like.user_id === user.id)
+    setCommentLikes(current => alreadyLiked
+      ? current.filter(like => !(String(like.comment_id) === id && like.user_id === user.id))
+      : [...current, { comment_id: id, user_id: user.id }])
+    try {
+      if (alreadyLiked) await removeCommentLike(id, user.id)
+      else await addCommentLike(id, user.id)
+    } catch (error) {
+      setCommentLikes(current => alreadyLiked
+        ? [...current, { comment_id: id, user_id: user.id }]
+        : current.filter(like => !(String(like.comment_id) === id && like.user_id === user.id)))
+      console.error('[Comments] Falha ao atualizar coração:', error)
+      alert('Não foi possível atualizar o coração. Tente novamente.')
+    }
+  }
+
+  const commentsById = new Map(comments.map(comment => [String(comment.id), comment]))
+  const rootComments = comments.filter(comment =>
+    !comment.parent_comment_id || !commentsById.has(String(comment.parent_comment_id))
+  )
+  const repliesFor = (commentId) => comments.filter(comment =>
+    String(comment.parent_comment_id) === String(commentId)
+  )
+  const likesFor = (commentId) => commentLikes.filter(like =>
+    String(like.comment_id) === String(commentId)
+  )
 
   return (
     <div className="comments-wrap">
@@ -206,10 +276,16 @@ export default function Comments({ animeId, ep = '1' }) {
           <div className="cmnt-input-avatar cmnt-avatar-default">?</div>
         )}
         <div className="cmnt-input-box">
+          {replyTo && (
+            <div className="cmnt-reply-target">
+              Respondendo a <strong>{replyTo.name}</strong>
+              <button onClick={() => setReplyTo(null)} aria-label="Cancelar resposta">Cancelar</button>
+            </div>
+          )}
           <textarea
             ref={textRef}
             className="cmnt-textarea"
-            placeholder={user ? 'Escreva um comentário...' : 'Entre para comentar...'}
+            placeholder={user ? (replyTo ? `Responder a ${replyTo.name}...` : 'Escreva um comentário...') : 'Entre para comentar...'}
             value={text}
             onChange={e => setText(e.target.value)}
             rows={2}
@@ -260,15 +336,38 @@ export default function Comments({ animeId, ep = '1' }) {
           ? Array(3).fill(0).map((_, i) => <div key={i} className="cmnt-skeleton" />)
           : comments.length === 0
             ? <p className="cmnt-empty">Seja o primeiro a comentar!</p>
-            : comments.map(c => (
-                <CommentItem
-                  key={c.id}
-                  c={c}
-                  currentUserId={user?.id}
-                  isAdmin={isAdmin}
-                  onDelete={handleDelete}
-                />
-              ))
+            : rootComments.map(c => {
+                const replies = repliesFor(c.id)
+                return (
+                  <div className="cmnt-thread" key={c.id}>
+                    <CommentItem
+                      c={c}
+                      currentUserId={user?.id}
+                      isAdmin={isAdmin}
+                      likes={likesFor(c.id)}
+                      onDelete={handleDelete}
+                      onReply={handleReply}
+                      onToggleLike={handleCommentLike}
+                    />
+                    {replies.length > 0 && (
+                      <div className="cmnt-replies">
+                        {replies.map(reply => (
+                          <CommentItem
+                            key={reply.id}
+                            c={reply}
+                            currentUserId={user?.id}
+                            isAdmin={isAdmin}
+                            likes={likesFor(reply.id)}
+                            onDelete={handleDelete}
+                            onToggleLike={handleCommentLike}
+                            isReply
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )
+              })
         }
       </div>
     </div>

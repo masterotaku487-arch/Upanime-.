@@ -6,7 +6,7 @@ import {
 } from 'react-icons/fi'
 import { BsFillCameraVideoFill } from 'react-icons/bs'
 import { FaWhatsapp } from 'react-icons/fa'
-import { getAnimeById } from '../services/api'
+import { getAnimeById, getAnimeEpisodes } from '../services/api'
 import { getSearchName } from '../data/animeOverrides'
 import * as shinokaiService from '../services/shinokaiService'
 import * as animefireService from '../services/animefireService'
@@ -159,6 +159,7 @@ export default function WatchPage() {
 
   const [anime, setAnime] = useState(null)
   const [episodes, setEpisodes] = useState([])
+  const [episodeThumbs, setEpisodeThumbs] = useState({})
   const [epPage, setEpPage] = useState(1)
   const [hasMoreEps, setHasMoreEps] = useState(false)
 
@@ -191,6 +192,20 @@ export default function WatchPage() {
       if (user) await addWatchHistory(user.id, animeId, t, image, Number(epNum))
     } catch {}
   }
+
+  useEffect(() => {
+    let active = true
+    setEpisodeThumbs({})
+    getAnimeEpisodes(id, 1)
+      .then(data => {
+        if (!active) return
+        setEpisodeThumbs(Object.fromEntries(
+          (data.data || []).filter(ep => ep.thumbnail).map(ep => [String(ep.mal_id), ep.thumbnail])
+        ))
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [id])
 
   // Metadados (título, sinopse, capa) — via API pública de catálogo (Jikan/AniList)
   useEffect(() => {
@@ -504,11 +519,26 @@ export default function WatchPage() {
               {episodes.map(ep => {
                 const num = ep.number ?? ep.episode ?? ep.id
                 const isPlaying = num === epNum
+                const animeCover = anime?.images?.jpg?.large_image_url
+                const episodeThumbnail = episodeThumbs[String(num)] || animeCover
                 return (
                   <button key={ep.id} className={`ep-row ${isPlaying ? 'ep-row-playing' : ''}`} onClick={() => goEp(num)}>
                     <div className="ep-thumb">
-                      {anime?.images?.jpg?.large_image_url && (
-                        <img src={anime.images.jpg.large_image_url} alt="" loading="lazy" />
+                      {episodeThumbnail && (
+                        <img
+                          src={episodeThumbnail}
+                          alt=""
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          onError={e => {
+                            if (episodeThumbs[String(num)] && animeCover && !e.currentTarget.dataset.fallback) {
+                              e.currentTarget.dataset.fallback = 'true'
+                              e.currentTarget.src = animeCover
+                            } else {
+                              e.currentTarget.style.display = 'none'
+                            }
+                          }}
+                        />
                       )}
                       <div className="ep-playmini">{isPlaying ? '▶' : <FiChevronRight />}</div>
                     </div>
