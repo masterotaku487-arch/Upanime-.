@@ -2,6 +2,11 @@
   "rewrites": [
     { "source": "/sitemap.xml", "destination": "/api/sitemap" },
     { "source": "/api/(.*)",    "destination": "/api/$1" },
+    {
+      "source": "/fandub/:id",
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*(Discordbot|WhatsApp|TelegramBot|Twitterbot|facebookexternalhit|Slackbot|LinkedInBot|SkypeUriPreview).*" }],
+      "destination": "/api/previa?id=:id"
+    },
     { "source": "/(.*)",        "destination": "/" }
   ],
   "functions": {
